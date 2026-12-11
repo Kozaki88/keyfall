@@ -1,0 +1,117 @@
+// Offline test harness for Keyfall's Practice mode.
+// With the app served at http://localhost:5178, run from the console:
+//   const h = await import('/tests/harness.js'); await h.runAll()
+// It renders synthetic piano-like tones in an OfflineAudioContext and drives the
+// app's own Listener and practice() on that clock, so results don't depend on the
+// frame rate. The "player" is closed-loop: it plays each step when the song reaches
+// it and plays it again after 0.8 s if the app is still waiting.
+const K = window.__keyfall, S = K.S;
+const SR = 48000, Q = 128 * 5 / SR;
+
+function rig(dur, phone) {
+  const oc = new OfflineAudioContext(1, Math.ceil(SR * dur), SR);
+  const real = new Float32Array([0, 1, .75, .5, .4, .28, .2, .14, .1, .07]);
+  const wave = oc.createPeriodicWave(real, new Float32Array(real.length));
+  const bus = oc.createGain(); let out = bus;
+  if (phone) { // phone-mic proxy: little below ~180 Hz, plus hiss
+    const h1 = oc.createBiquadFilter(), h2 = oc.createBiquadFilter();
+    h1.type = h2.type = 'highpass'; h1.frequency.value = h2.frequency.value = 180;
+    const nb = oc.createBuffer(1, SR * 2, SR), d = nb.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const ns = oc.createBufferSource(); ns.buffer = nb; ns.loop = true;
+    const ng = oc.createGain(); ng.gain.value = .006; ns.connect(ng).connect(h1); ns.start();
+    bus.connect(h1); h1.connect(h2); out = h2;
+  }
+  const ringing = {}; // a re-struck key restarts its string: damp the old sound
+  const strike = (ps, t, amp = .1) => {
+    for (const p of ps) {
+      if (ringing[p]) { const g0 = ringing[p]; g0.gain.cancelScheduledValues(t); g0.gain.setTargetAtTime(0, t, .002); }
+      const o = oc.createOscillator(), g = oc.createGain();
+      o.setPeriodicWave(wave); o.frequency.value = K.freq(p) * (1 + (Math.random() - .5) * .003);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + .006); g.gain.setTargetAtTime(0, t + .01, .9);
+      o.connect(g).connect(bus); o.start(t); o.stop(t + 3); ringing[p] = g;
+    }
+  };
+  const damp = t => { for (const g of Object.values(ringing)) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, .01); } };
+  return { oc, out, strike, damp };
+}
+
+// pitch identity only: play a chord, ask present() 250 ms later
+export async function pitchCases(phone = false) {
+  const cases = [['C minor triad', [60, 63, 67], [60, 63, 67], true], ['G3 played for G4', [55], [67], false],
+    ['C minor played for D4', [60, 63, 67], [62], false], ['C minor played for A4', [60, 63, 67], [69], false],
+    ['G1 G2 + B♭3 D4 G4', [31, 43, 58, 62, 67], [31, 43, 58, 62, 67], true], ['A♭1 A♭2 + C4 E♭4 G4', [32, 44, 60, 63, 67], [32, 44, 60, 63, 67], true],
+    ['G1 G2 + B3 D4 F4', [31, 43, 59, 62, 65], [31, 43, 59, 62, 65], true], ['B♭ chord played for B3', [58, 62, 67], [59], false],
+    ['C♯4 played for C4', [61], [60], false], ['F♯4 played for G4', [66], [67], false],
+    ['A1 A2 played for A♭1 A♭2', [33, 45, 60, 63, 67], [32, 44], false, [32, 44, 60, 63, 67]], ['A♭2 played for G2', [44, 59, 62, 65], [43], false, [43, 59, 62, 65]], ['B♭1 B♭2 + C minor', [34, 46, 60, 63, 67], [34, 46, 60, 63, 67], true]];
+  const { oc, out, strike, damp } = rig(cases.length * 1.5 + 1, phone);
+  const L = new K.Listener(oc, out), res = [];
+  cases.forEach(([, play], i) => { if (i) damp(1 + i * 1.5 - .45); strike(play, 1 + i * 1.5); }); // each case on its own: keys released before it
+  for (let t = Q; t < cases.length * 1.5 + 1 - Q; t += Q) oc.suspend(t).then(() => {
+    const now = oc.currentTime; L.update(now);
+    cases.forEach(([name, , exp, want, all], i) => {
+      const at = 1 + i * 1.5 + .25;
+      if (now >= at && now < at + Q) {
+        const ctx = new Set(all || exp); // the whole expected chord, as in the app
+        const got = exp.map(p => L.present(p, ctx, 20 - K.set.sens * 1.4));
+        const ok = want ? got.every(x => x) : !got.some(x => x);
+        res.push(`${ok ? 'ok' : 'FAIL'} ${name}${ok ? '' : ' → ' + exp.filter((p, j) => got[j] !== want).map(p => p + (L.present(p, ctx, 20 - K.set.sens * 1.4), L.why ? ' (' + L.why + ')' : '')).join(',')}`);
+      }
+    });
+    oc.resume();
+  });
+  await oc.startRendering();
+  return (phone ? '[phone] ' : '[clean] ') + res.join(' | ');
+}
+
+export async function sim(label, notes, { phone = false, play = null, early = 0, tempo = false } = {}) {
+  const song = K.buildSong({ name: label, notes, parts: [{ id: 0 }] }, new Set([0]));
+  const dur = song.duration * (tempo ? 1 : 3) + 6;
+  const { oc, out, strike } = rig(dur, phone);
+  S.view = 'play'; S.playing = false; // keep the page's own loop from moving the clock
+  S.song = song; K.set.mode = 'practice'; K.set.speed = 1; K.set.chords = 'all';
+  K.seek(0); S.usedP.fill(-1); S.waitTotal = 0;
+  const L = new K.Listener(oc, out), up = L.update.bind(L);
+  let inSim = false; L.update = t => { if (inSim) up(t) }; S.listener = L;
+  const tries = new Array(song.steps.length).fill(0), lastTry = new Array(song.steps.length).fill(-9);
+  let next = 0, prev = 0;
+  if (tempo) song.steps.forEach((st, i) => { strike(play ? play(st) : st.pitches, st.t - early); tries[i] = 1; });
+  for (let t = Q; t < dur - Q; t += Q) oc.suspend(t).then(() => {
+    const now = oc.currentTime; inSim = true; L.update(now);
+    if (!tempo) {
+      while (next < song.steps.length && S.time >= song.steps[next].t - early - 1e-6) { strike(play ? play(song.steps[next]) : song.steps[next].pitches, now + .003); tries[next] = 1; lastTry[next] = now; next++; }
+      const i = S.si;
+      if (i < song.steps.length && S.waiting && tries[i] && now - lastTry[i] > .8 && tries[i] < 4) { strike(play ? play(song.steps[i]) : song.steps[i].pitches, now + .003); tries[i]++; lastTry[i] = now; }
+    }
+    K.practice(now - prev, now); prev = now; inSim = false; oc.resume();
+  });
+  await oc.startRendering();
+  const done = song.steps.filter(s => s.done), n = song.steps.length;
+  const first = song.steps.filter((s, i) => s.done && tries[i] <= 1).length;
+  return { label: label + (phone ? ' [phone]' : '') + (tempo ? ' in tempo' : '') + (early ? ` early ${early * 1000}ms` : ''), n, done: done.length, first, retry: done.length - first, never: n - done.length, firstFail: song.steps.findIndex((s, i) => !s.done || tries[i] > 1) };
+}
+
+export async function runAll() {
+  const seq = [60, 62, 64, 65, 67, 65, 64, 62, 60, 64, 67, 72, 67, 64, 60, 62];
+  const run = gap => seq.map((p, i) => ({ p, t: 1 + i * gap, d: gap * .9, v: 80, part: 0 }));
+  const rep = n => [...Array(n)].map((_, i) => ({ p: 64, t: 1 + i * .25, d: .2, v: 80, part: 0 }));
+  const r = await fetch('/songs/how-cruel-chords.mid');
+  const hc = K.parseMidi(new Uint8Array(await r.arrayBuffer())).notes.map(n => ({ ...n, t: n.t + 1, part: 0 }));
+  const out = [await pitchCases(false), await pitchCases(true)];
+  const add = (x, want = 'all') => out.push(`${x.label}: ${x.done}/${x.n} accepted (want ${want}) · first try ${x.first}, after replay ${x.retry}, never ${x.never}${x.firstFail >= 0 ? ', first problem at step ' + x.firstFail : ''}`);
+  add(await sim('melody 300ms', run(.3)));
+  add(await sim('melody 150ms', run(.15), { tempo: true }));
+  add(await sim('melody 120ms', run(.12), { tempo: true }));
+  add(await sim('melody 150ms', run(.15), { tempo: true, phone: true }));
+  add(await sim('melody 150ms', run(.15), { tempo: true, early: .08 }));
+  add(await sim('E4 repeated', rep(8)));
+  add(await sim('E4 x6, only the first 3 played', rep(6), { play: st => st.i >= 3 ? [] : st.pitches }), 3);
+  add(await sim('C minor x4 then nothing (held chord)', [0, 1, 2, 3, 4, 5].flatMap(i => [60, 63, 67].map(p => ({ p, t: 1 + i * .5, d: .45, v: 80, part: 0 }))), { play: st => st.i >= 2 ? [] : st.pitches }), 2);
+  add(await sim('wrong: octave low', run(.3), { play: st => st.pitches.map(p => p - 12) }), 0);
+  add(await sim('wrong: semitone high', run(.3), { play: st => st.pitches.map(p => p + 1) }), 0);
+  add(await sim('wrong: semitone low', run(.3), { play: st => st.pitches.map(p => p - 1) }), 0);
+  add(await sim('How Cruel', hc));
+  add(await sim('How Cruel', hc, { phone: true }));
+  add(await sim('How Cruel, A instead of A♭ in the bass', hc, { play: st => st.pitches.map(p => p % 12 === 8 && p < 48 ? p + 1 : p) }), '8: stop at the first A♭ bar');
+  return out.join('\n');
+}
