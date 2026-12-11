@@ -8,7 +8,7 @@
 const K = window.__keyfall, S = K.S;
 const SR = 48000, Q = 128 * 5 / SR;
 
-function rig(dur, phone) {
+function rig(dur, phone, cents = 0) {
   const oc = new OfflineAudioContext(1, Math.ceil(SR * dur), SR);
   const real = new Float32Array([0, 1, .75, .5, .4, .28, .2, .14, .1, .07]);
   const wave = oc.createPeriodicWave(real, new Float32Array(real.length));
@@ -27,7 +27,7 @@ function rig(dur, phone) {
     for (const p of ps) {
       if (ringing[p]) { const g0 = ringing[p]; g0.gain.cancelScheduledValues(t); g0.gain.setTargetAtTime(0, t, .002); }
       const o = oc.createOscillator(), g = oc.createGain();
-      o.setPeriodicWave(wave); o.frequency.value = K.freq(p) * (1 + (Math.random() - .5) * .003);
+      o.setPeriodicWave(wave); o.frequency.value = K.freq(p) * 2 ** (cents / 1200) * (1 + (Math.random() - .5) * .003);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + .006); g.gain.setTargetAtTime(0, t + .01, .9);
       o.connect(g).connect(bus); o.start(t); o.stop(t + 3); ringing[p] = g;
     }
@@ -66,10 +66,11 @@ export async function pitchCases(phone = false) {
   return (phone ? '[phone] ' : '[clean] ') + res.join(' | ');
 }
 
-export async function sim(label, notes, { phone = false, play = null, early = 0, tempo = false } = {}) {
+export async function sim(label, notes, { phone = false, play = null, early = 0, tempo = false, cents = 0 } = {}) {
   const song = K.buildSong({ name: label, notes, parts: [{ id: 0 }] }, new Set([0]));
   const dur = song.duration * (tempo ? 1 : 3) + 6;
-  const { oc, out, strike } = rig(dur, phone);
+  const { oc, out, strike } = rig(dur, phone, cents);
+  K.setTune(0);
   S.view = 'play'; S.playing = false; // keep the page's own loop from moving the clock
   S.song = song; K.set.mode = 'practice'; K.set.speed = 1; K.set.chords = 'all';
   K.seek(0); S.usedP.fill(-1); S.waitTotal = 0;
@@ -90,7 +91,7 @@ export async function sim(label, notes, { phone = false, play = null, early = 0,
   await oc.startRendering();
   const done = song.steps.filter(s => s.done), n = song.steps.length;
   const first = song.steps.filter((s, i) => s.done && tries[i] <= 1).length;
-  return { label: label + (phone ? ' [phone]' : '') + (tempo ? ' in tempo' : '') + (early ? ` early ${early * 1000}ms` : ''), n, done: done.length, first, retry: done.length - first, never: n - done.length, firstFail: song.steps.findIndex((s, i) => !s.done || tries[i] > 1) };
+  return { tune: K.set.tune, label: label + (phone ? ' [phone]' : '') + (tempo ? ' in tempo' : '') + (early ? ` early ${early * 1000}ms` : ''), n, done: done.length, first, retry: done.length - first, never: n - done.length, firstFail: song.steps.findIndex((s, i) => !s.done || tries[i] > 1) };
 }
 
 export async function runAll() {
@@ -116,7 +117,10 @@ export async function runAll() {
   add(await sim('How Cruel', hc));
   add(await sim('How Cruel', hc, { phone: true }));
   { const k = K.set.keys; K.set.keys = 61; add(await sim('How Cruel on a 61-key keyboard (bass below C2 moved up an octave)', hc, { phone: true })); K.set.keys = k; }
-  add(await sim('How Cruel, A instead of A♭ in the bass', hc, { play: st => st.pitches.map(p => p % 12 === 8 && p < 48 ? p + 1 : p) }), '8: stop at the first A♭ bar');
+  add(await sim('How Cruel, A instead of A♭ in the bass', hc, { play: st => st.pitches.map(p => p % 12 === 8 && p < 48 ? p + 1 : p) }), 'all, but A♭ bars only after 2 replays (bass leniency)');
+  add(await sim('How Cruel played as written (bass an octave lower than shown)', hc, { phone: true, play: st => st.pitches.map(p => st.alt[p] ?? p) }));
+  { const x = await sim('How Cruel on a piano 15 cents sharp', hc, { phone: true, cents: 15 }); add(x); out.push(`  learned tuning: ${x.tune} cents`); }
+  { const x = await sim('How Cruel on a piano 35 cents flat', hc, { phone: true, cents: -35 }); add(x); out.push(`  learned tuning: ${x.tune} cents`); K.setTune(0); }
   return out.join('\n');
 }
 

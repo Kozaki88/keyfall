@@ -143,7 +143,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
 .ckTop{display:flex;align-items:center;gap:10px}.ckTop .sp{flex:1}
 .ckTop .lab{margin:0}
 #ckSay{font-size:clamp(26px,5vw,38px)}
-#segKeys,#segKeys2{grid-template-columns:repeat(4,minmax(0,1fr))}
+#segKeys,#segKeys2{grid-template-columns:1.3fr repeat(4,minmax(0,1fr))}
 #ckKeys svg{width:100%;height:auto;max-height:120px}
 #ckNotes{display:flex;flex-wrap:wrap;gap:8px}
 .ckn{min-width:64px;padding:8px 12px;border-radius:12px;background:#16121d;border:1px solid var(--line);display:grid;gap:2px;text-align:center}
@@ -216,7 +216,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
   <div class="set"><label for="sSpeed">Speed <output id="oSpeed"></output></label><input type="range" id="sSpeed" min="0.25" max="1.5" step="0.05"></div>
   <div class="set"><label for="sLook">Look-ahead <output id="oLook"></output></label><input type="range" id="sLook" min="1.5" max="6" step="0.25"><p>How many seconds of music are visible above the keys.</p></div>
   <div class="set"><label for="sSens">Microphone sensitivity <output id="oSens"></output></label><input type="range" id="sSens" min="1" max="10" step="1"><p>Raise it if correct notes are missed; lower it if wrong notes get through.</p></div>
-  <div class="set"><label>Your keyboard</label><div class="seg" id="segKeys"><button data-v="88">88 keys</button><button data-v="76">76</button><button data-v="61">61</button><button data-v="49">49</button></div><p id="keysNote"></p></div>
+  <div class="set"><label>Your keyboard</label><div class="seg" id="segKeys"><button data-v="auto">Auto</button><button data-v="88">88</button><button data-v="76">76</button><button data-v="61">61</button><button data-v="49">49</button></div><p id="keysNote"></p></div>
   <div class="set"><label>Chords count when you play</label><div class="seg" id="segChords"><button data-v="all">Every note</button><button data-v="most">Most notes</button></div></div>
   <button class="tg" role="switch" id="tNames"><span>Show note names</span><i></i></button>
   <button class="tg" role="switch" id="tSound"><span>Sound in Watch mode</span><i></i></button>
@@ -240,7 +240,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
       <h2>Let Keyfall hear your piano</h2>
       <p class="lede" style="margin-top:12px">Put the phone exactly where you will use it, then follow the prompts at your own pace: a few single notes, two chords and a scale. Each step moves on once Keyfall hears it. It measures your piano’s tuning and records what the microphone hears, so detection can be tuned to your piano and phone.</p>
       <p class="lab" style="margin-top:22px">How many keys does your keyboard have?</p>
-      <div class="seg" id="segKeys2"><button data-v="88">88</button><button data-v="76">76</button><button data-v="61">61</button><button data-v="49">49</button></div>
+      <div class="seg" id="segKeys2"><button data-v="auto">Not sure</button><button data-v="88">88</button><button data-v="76">76</button><button data-v="61">61</button><button data-v="49">49</button></div>
       <div class="row" style="margin-top:22px"><button class="btn pri" id="ckGo" style="flex:1">Start sound check</button></div>
     </section>
     <section id="ckRun" hidden style="display:grid;gap:16px">
@@ -291,9 +291,10 @@ const lowerBound=(a,t)=>{let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if
 
 const store={get(k,d){try{const v=localStorage.getItem('keyfall.'+k);return v?JSON.parse(v):d}catch(e){return d}},
   set(k,v){try{localStorage.setItem('keyfall.'+k,JSON.stringify(v));return true}catch(e){return false}}};
-const DEF={speed:1,look:3,sens:6,chords:'all',names:true,sound:true,mode:'practice',keys:88,tune:0};
-const KEYR={88:[21,108],76:[28,103],61:[36,96],49:[36,84]}; // lowest and highest key of common keyboard sizes
+const DEF={speed:1,look:3,sens:6,chords:'all',names:true,sound:true,mode:'practice',keys:'auto',tune:0};
+const KEYR={auto:[36,96],88:[21,108],76:[28,103],61:[36,96],49:[36,84]}; // lowest and highest key; auto = C2–C7, which nearly every keyboard has // lowest and highest key of common keyboard sizes
 const set=Object.assign({},DEF,store.get('settings',{}));
+if(!set.v4){set.keys='auto';set.v4=1} // earlier builds saved a fixed size the player may never have chosen
 const saveSet=()=>store.set('settings',set);
 
 // classical pieces: public-domain engravings from the Mutopia Project (mutopiaproject.org), see songs/README.md
@@ -424,14 +425,15 @@ function demoSource(){
 
 /* ---------- song model: steps + colours ---------- */
 function buildSong(src,enabled){
-  const [kLo,kHi]=KEYR[set.keys]||KEYR[88];let moved=0;
+  const [kLo,kHi]=KEYR[set.keys]||KEYR.auto;let moved=0;
   const fold=p=>{let q=p;while(q<kLo)q+=12;while(q>kHi)q-=12;if(q!==p)moved++;return q}; // a key the keyboard doesn't have: same note, nearest octave it does
-  const all=src.notes.filter(n=>enabled.has(n.part)).map(n=>({p:fold(n.p),t:n.t,d:n.d,v:n.v||80,part:n.part})).sort((a,b)=>a.t-b.t||a.p-b.p);
+  const all=src.notes.filter(n=>enabled.has(n.part)).map(n=>({p:fold(n.p),orig:n.p,t:n.t,d:n.d,v:n.v||80,part:n.part})).sort((a,b)=>a.t-b.t||a.p-b.p);
   const steps=[],notes=[];let cur=null;
   for(const n of all){if(!cur||n.t-cur.t>.045){cur={t:n.t,notes:[]};steps.push(cur)}if(cur.notes.some(m=>m.p===n.p))continue;cur.notes.push(n);n.step=cur;notes.push(n)}
   let prevKey=null,ci=-1,lo=127,hi=0,dur=0,maxD=0;
   steps.forEach((s,i)=>{
     s.i=i;s.pitches=[...new Set(s.notes.map(n=>n.p))].sort((a,b)=>a-b);
+    s.alt={};if(set.keys==='auto')for(const n of s.notes)if(n.orig!==n.p)s.alt[n.p]=n.orig; // moved notes also count where they were written
     const key=s.pitches.join(',');
     if(key!==prevKey)ci=(ci+1)%PALETTE.length;   // same notes as the step before keep its colour
     prevKey=key;s.color=PALETTE[ci];
@@ -755,24 +757,48 @@ function stepNeed(st){
   const n=st.pitches.length;
   return set.chords==='most'?Math.max(1,Math.ceil(n*.6)):n;
 }
+// The piano's tuning, learned while playing: the strongest steady peak of a ringing note sits a few cents
+// off equal temperament by the same amount for every key (pianos are rarely more than ±50 cents off).
+function autoTune(L,tn){
+  if(!(tn<(S.atT||0))&&tn-(S.atT||0)<.2)return;S.atT=tn; // (a clock that restarts, as in tests, resets this)
+  const since=tn-L.lastOnset;if(since<.4||since>1.5||L.rms<L.gate*1.5)return;
+  L.pkH(100);const sp=L.hspec,bh=L.a.sampleRate/L.huge.fftSize,i0=Math.ceil(150/bh),i1=Math.floor(1500/bh);
+  let m=i0;for(let i=i0;i<=i1;i++)if(sp[i]>sp[m])m=i;
+  if(m<=i0||m>=i1||sp[m]<-70)return;
+  const a=sp[m-1],b=sp[m],c=sp[m+1],d=(a-c)/(2*(a-2*b+c));if(!isFinite(d)||Math.abs(d)>1)return;
+  const cents=1200*Math.log2((m+d)*bh/440),dev=((cents%100)+150)%100-50;
+  const q=S.cents||(S.cents=[]);q.push(dev);if(q.length>40)q.shift();
+  const l4=q.slice(-4),agree=q.length>=4&&Math.max(...l4)-Math.min(...l4)<=6; // four close readings are enough; otherwise wait for six
+  if((q.length<6&&!agree)||(tn>=(S.atApply||0)&&tn-(S.atApply||0)<2))return;S.atApply=tn;
+  const v=[...q].sort((x,y)=>x-y),med=Math.round(v[v.length>>1]);
+  if(Math.abs(med-(+set.tune||0))>=3){set.tune=med;TUNEF=2**(med/1200);L.retune();saveSet();syncSettings()}
+}
 function practice(dt,tn){
   const song=S.song,L=S.listener;
   let target=S.time+dt*set.speed;S.waiting=false;
   const st=song.steps[S.si];
   if(st){
-    if(!st.armed&&(st.t-S.time)/set.speed<=.3){st.armed=true;S.armAt=tn;S.heard.clear();S.why={}}
+    if(!st.armed&&(st.t-S.time)/set.speed<=.3){st.armed=true;S.armAt=tn;S.heard.clear();S.why={};S.via={};S.att=0;S.attLast=-9}
+    if(L)autoTune(L,tn);
     if(st.armed&&L){
+      if(L.lastOnset>=S.armAt-.4&&L.lastOnset-S.attLast>.35){S.att++;S.attLast=L.lastOnset} // each time the player plays
       let ctxSet=null;
       for(const p of st.pitches){
         if(S.heard.has(p))continue;
         // each note needs a fresh strike of its own (not one an earlier step already used) and the right pitch in the spectrum
-        if(p<28||p>103){if(L.lastOnset>=S.armAt-.4&&tn-L.lastOnset<1.5)S.heard.add(p);else S.why[p]='no strike';continue}
-        const s=freshStrike(L,p,st);
-        if(s===undefined||tn-s>1.5){S.why[p]='no strike';continue}
-        if(!ctxSet){ctxSet=new Set(st.pitches);for(let i=st.i-1;i>=0&&song.steps[i].t>S.time-3;i--)for(const n of song.steps[i].notes)ctxSet.add(n.p)}
-        if(L.present(p,ctxSet,T()))S.heard.add(p);else S.why[p]=L.why||'unclear';
+        for(const q of st.alt&&st.alt[p]!==undefined?[p,st.alt[p]]:[p]){
+          if(q<28||q>103){if(L.lastOnset>=S.armAt-.4&&tn-L.lastOnset<1.5){S.heard.add(p);S.via[p]=q;break}S.why[p]='no strike';continue}
+          const s=freshStrike(L,q,st);
+          if(s===undefined||tn-s>1.5){S.why[p]='no strike';continue}
+          if(!ctxSet){ctxSet=new Set(st.pitches);for(let i=st.i-1;i>=0&&song.steps[i].t>S.time-3;i--)for(const n of song.steps[i].notes)ctxSet.add(n.p)}
+          let cx=ctxSet;if(st.alt&&st.alt[p]!==undefined){cx=new Set(ctxSet);cx.delete(p);cx.add(q)} // the written and the moved octave are alternatives: only the one being checked counts as sounding
+          if(L.present(q,cx,T())){S.heard.add(p);S.via[p]=q;break}S.why[p]=L.why||'unclear';
+        }
       }
     }
+    // a phone often can't hear the bass: after two replays, a chord whose other notes are all heard counts
+    const miss=st.pitches.filter(p=>!S.heard.has(p));
+    if(S.heard.size<stepNeed(st)&&S.att>=3&&S.heard.size&&miss.every(p=>p<48)&&st.pitches.filter(p=>p>=48).every(p=>S.heard.has(p))){st.lenient=true;for(const p of miss)S.heard.add(p)}
     if(S.heard.size>=stepNeed(st)){completeStep(st);return practice(0,tn)}
     if(target>=st.t){target=st.t;S.waiting=true;st.waited=true;S.waitTotal+=dt;
       if(L&&tn-S.waitSince>4&&S.diagStep!==st.i){S.diagStep=st.i;(S.diag||(S.diag=[])).push({step:st.i,time:+S.time.toFixed(2),notes:st.pitches,heard:[...S.heard],why:{...S.why},rms:+L.rms.toFixed(5),noise:+L.noise.toFixed(5)});if(S.diag.length>40)S.diag.shift()}}
@@ -782,8 +808,9 @@ function practice(dt,tn){
 }
 function completeStep(st){
   const L=S.listener;
-  if(L)for(const p of st.pitches){
+  if(L)for(const p0 of st.pitches){
     // mark this step's strike of each note as used; a later step with the same note needs a new strike
+    const p=S.via&&S.via[p0]!==undefined?S.via[p0]:p0;
     const q=L.strikes[p]||[],o=freshStrike(L,p,st);
     if(o===undefined){if(q.length)S.usedP[p]=Math.max(S.usedP[p],q[q.length-1].t);continue}
     let u=o;for(const x of q)if(x.t>u&&x.t-o<.1)u=x.t;for(const x of L.list)if(x>u&&x-o<.22)u=x;S.usedP[p]=u; // echoes of the same strike
@@ -946,13 +973,13 @@ function syncSettings(){
   for(const id of ['sSpeed','sLook','sSens']){const el=$('#'+id);el.style.setProperty('--p',(100*(el.value-el.min)/(el.max-el.min))+'%')}
   document.querySelectorAll('#segChords button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===set.chords));
   $('#tNames').setAttribute('aria-checked',set.names);$('#tSound').setAttribute('aria-checked',set.sound);
-  document.querySelectorAll('#segKeys button,#segKeys2 button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===+set.keys));
-  const [kl,kh]=KEYR[set.keys]||KEYR[88];$('#keysNote').textContent=`${ckName(kl)} to ${ckName(kh)}. Notes below or above your keyboard are moved by an octave.`;
-  $('#tuneNote').textContent='Piano tuning: '+tuneText()+(set.tune?' (measured by the sound check)':'');
+  document.querySelectorAll('#segKeys button,#segKeys2 button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v)===String(set.keys)));
+  const [kl,kh]=KEYR[set.keys]||KEYR.auto;$('#keysNote').textContent=set.keys==='auto'?'Works with any keyboard: songs fit C2 to C7, and very low or high notes count in either octave.':`${ckName(kl)} to ${ckName(kh)}. Notes below or above your keyboard are moved by an octave.`;
+  $('#tuneNote').textContent='Piano tuning: '+tuneText()+' · adjusts itself while you play';
 }
 function tuneText(){const c=+set.tune||0;return (c>0?'+':'')+c+' cents · A = '+(440*2**(c/1200)).toFixed(1).replace(/\.0$/,'')+' Hz'}
-function songMeta(){const g=S.song;return `${fmt(g.duration)} · ${g.notes.length} notes · ${g.steps.length} steps`+(g.moved?` · ${g.moved} moved an octave to fit ${set.keys} keys`:'')}
-function setKeys(v){set.keys=+v;saveSet();syncSettings();if(S.src&&S.enabled.size){const t=S.time;rebuild();if(S.view==='play')seek(t);$('#sMeta').textContent=songMeta()}}
+function songMeta(){const g=S.song;return `${fmt(g.duration)} · ${g.notes.length} notes · ${g.steps.length} steps`+(g.moved?` · ${g.moved} moved an octave to fit ${set.keys==='auto'?'any keyboard':set.keys+' keys'}`:'')}
+function setKeys(v){set.keys=v==='auto'?'auto':+v;saveSet();syncSettings();if(S.src&&S.enabled.size){const t=S.time;rebuild();if(S.view==='play')seek(t);$('#sMeta').textContent=songMeta()}}
 $('#sSpeed').addEventListener('input',e=>{set.speed=+e.target.value;syncSettings();saveSet()});
 $('#sLook').addEventListener('input',e=>{set.look=+e.target.value;V.pps=V.hitY/set.look;syncSettings();saveSet()});
 $('#sSens').addEventListener('input',e=>{set.sens=+e.target.value;syncSettings();saveSet()});
@@ -1054,9 +1081,9 @@ function tick(){
 }
 
 /* ---------- sound check: records what the microphone hears and which prompted notes get through ---------- */
-const BUILD='2026-12-11 · 4';
+const BUILD='2026-12-11 · 5';
 function ckSteps(){ // prompts fitted to the player's keyboard
-  const [lo]=KEYR[set.keys]||KEYR[88];let g=lo;while(g%12!==7)g++;let c=Math.max(lo,24);while(c%12)c++;if(c<36)c=36;
+  const [lo]=KEYR[set.keys]||KEYR.auto;let g=lo;while(g%12!==7)g++;let c=Math.max(lo,24);while(c%12)c++;if(c<36)c=36;
   const nm=p=>ckName(p);
   return [
     {say:'Stay quiet for a moment',sub:'Measuring the room',notes:[],dur:4},
@@ -1201,7 +1228,7 @@ const DEMO=demoSource();
 S.src=DEMO;S.enabled=new Set([0,1]);
 syncSettings();updateModeUI();renderSamples();renderRecent();updateMicUI();
 rebuild();requestAnimationFrame(tick);
-window.__keyfall={S,set,practice,parseMidi,buildSong,loadBytes,useSource,ensureAudio,Listener,freq,seek,completeStep,wavBlob,ckMeasure,get CK(){return CK},get AC(){return AC}};
+window.__keyfall={S,set,practice,parseMidi,buildSong,loadBytes,useSource,ensureAudio,Listener,freq,seek,completeStep,wavBlob,ckMeasure,setTune:c=>{set.tune=c;TUNEF=2**(c/1200);S.cents=[];S.atT=0;S.atApply=0;if(S.listener&&S.listener.retune)S.listener.retune()},get CK(){return CK},get AC(){return AC}};
 }
 
 /* ---------- installable app: offline cache ---------- */
