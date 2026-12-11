@@ -145,9 +145,11 @@ export async function replay(url, { gain = 1 } = {}) {
     const st = steps.find(s => now >= s.start && now < s.end);
     if (st && st.notes.length) {
       if (st.t0 === undefined) { st.t0 = now; for (let p = 21; p <= 108; p++) seen[p] = L.lastStrike[p]; }
-      const ctx = new Set(st.notes);
+      const seq = st.notes.length >= 8, nxt = seq ? st.notes.find(q => st.got[q] === undefined) : null; // the scale is scored in order, like the app
+      const ctx = seq ? new Set([nxt]) : new Set(st.notes);
       for (const p of st.notes) {
         if (L.lastStrike[p] !== seen[p]) { seen[p] = L.lastStrike[p]; st.n[p] = (st.n[p] || 0) + 1; }
+        if (seq && p !== nxt) continue;
         const struck = now - L.lastStrike[p] < 1.5 && L.lastStrike[p] >= st.t0, pres = L.present(p, ctx, 20 - K.set.sens * 1.4);
         if (pres && struck) { if (st.got[p] === undefined) st.got[p] = +now.toFixed(2); }
         else if (pres) st.pns[p] = (st.pns[p] || 0) + 1;

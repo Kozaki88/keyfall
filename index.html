@@ -1054,7 +1054,7 @@ function tick(){
 }
 
 /* ---------- sound check: records what the microphone hears and which prompted notes get through ---------- */
-const BUILD='2026-12-11 · 3';
+const BUILD='2026-12-11 · 4';
 function ckSteps(){ // prompts fitted to the player's keyboard
   const [lo]=KEYR[set.keys]||KEYR[88];let g=lo;while(g%12!==7)g++;let c=Math.max(lo,24);while(c%12)c++;if(c<36)c=36;
   const nm=p=>ckName(p);
@@ -1067,7 +1067,7 @@ function ckSteps(){ // prompts fitted to the player's keyboard
     {say:`Play low ${nm(g).replace(/\d+$/,'')} and the ${nm(g).replace(/\d+$/,'')} above it together`,sub:`${nm(g)} + ${nm(g+12)} · left hand`,notes:[g,g+12]},
     {say:'Play this chord',sub:'C4 E♭4 G4 · C minor',notes:[60,63,67]},
     {say:'Play the chord with a bass octave',sub:`${nm(c)} ${nm(c+12)} + C4 E♭4 G4 · both hands`,notes:[c,c+12,60,63,67]},
-    {say:'Play a C major scale, slowly',sub:'C4 up to C5',notes:[60,62,64,65,67,69,71,72]}];
+    {say:'Play a C major scale, slowly',sub:'C4 up to C5 · one note at a time',notes:[60,62,64,65,67,69,71,72],seq:true}];
 }
 const ckName=p=>FLATS[p%12]+(Math.floor(p/12)-1);
 let CK=null,CHECK=[];
@@ -1088,7 +1088,7 @@ async function startCheck(){
   CHECK=ckSteps();
   const sp=a.createScriptProcessor(4096,1,1);
   CK={sp,chunks:[],n:0,sr:a.sampleRate,step:-1,cents:[],tune0:set.tune,steps:CHECK.map((c,i)=>({i,say:c.say,notes:c.notes,start:0,end:0,heard:{},strikes:{},presentNoStrike:{},why:{},onsets:0,maxRms:0,sumRms:0,frames:0})),run:true,seen:{}};
-  sp.onaudioprocess=e=>{if(!CK||!CK.run)return;CK.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));CK.n+=e.inputBuffer.length};
+  sp.onaudioprocess=e=>{if(!CK||!CK.run||CK.n>CK.sr*180)return;CK.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));CK.n+=e.inputBuffer.length};
   L.src.connect(sp);sp.connect(L.sink);
   $('#ckIntro').hidden=true;$('#ckDone').hidden=true;$('#ckRun').hidden=false;
 }
@@ -1130,14 +1130,16 @@ function checkTick(tn){
   $('#ckLvl').style.width=(L.level*100).toFixed(0)+'%';
   st.frames++;st.sumRms+=L.rms;st.maxRms=Math.max(st.maxRms,L.rms);st.onsets=L.onsets-(st.on0??(st.on0=L.onsets));
   if(!c.notes.length){st.noise=L.noise;$('#ckProg').style.width=Math.min(100,since/c.dur*100).toFixed(1)+'%';if(since>=c.dur)ckGoto(CK.step+1);return}
-  const ctx=new Set(c.notes);let got=0;
+  // a scale is scored in order: only the next note counts, and the note before it is not "expected" (a ringing neighbour must not pass for it)
+  const nxt=c.seq?c.notes.find(q=>st.heard[q]===undefined):null,ctx=c.seq?new Set([nxt]):new Set(c.notes);let got=0;
   for(const p of c.notes){
+    if(c.seq&&p!==nxt){if(st.heard[p]!==undefined)got++;if(L.lastStrike[p]!==CK.seen[p]){CK.seen[p]=L.lastStrike[p];st.strikes[p]=(st.strikes[p]||0)+1}continue}
     if(L.lastStrike[p]!==CK.seen[p]){CK.seen[p]=L.lastStrike[p];st.strikes[p]=(st.strikes[p]||0)+1}
     const struck=tn-L.lastStrike[p]<1.5&&L.lastStrike[p]>=st.t0;
     const pres=L.present(p,ctx,T()),why=L.why||'';
     if(pres&&struck){if(st.heard[p]===undefined)st.heard[p]=+(el).toFixed(2)}
     else if(pres&&!struck)st.presentNoStrike[p]=(st.presentNoStrike[p]||0)+1;
-    else if(!pres&&L.rms>L.gate){const w=st.why[p]||(st.why[p]={});const k=why||'quiet';w[k]=(w[k]||0)+1}
+    else if(!pres&&L.rms>L.gate){const w=st.why[p]||(st.why[p]={});const k=why.split(' ').filter(x=>x&&!/\d/.test(x)&&x!=='vs').join(' ')||'quiet';w[k]=(w[k]||0)+1}
     if(c.tune&&L.rms>L.gate*2){const dt=tn-L.lastStrike[p];if(dt>.5&&dt<1.05&&L.lastStrike[p]>=st.t0){const m=ckMeasure(L,p);if(m!==null)CK.cents.push(m)}}
     const ok=st.heard[p]!==undefined;if(ok)got++;
     const chip=$(`#ckNotes [data-p="${p}"] small`);
