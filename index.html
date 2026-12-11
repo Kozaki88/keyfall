@@ -137,6 +137,22 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
 .stats span{font-size:12px;color:var(--mute)}
 .card .row{justify-content:center}
 #drop{position:fixed;inset:12px;border:2px dashed rgba(255,181,71,.7);border-radius:24px;display:grid;place-items:center;background:rgba(7,6,11,.7);font-size:20px;font-weight:600;z-index:30;pointer-events:none}
+/* sound check */
+#check{position:fixed;inset:0;z-index:60;background:rgba(7,6,11,.97);overflow-y:auto;-webkit-overflow-scrolling:touch}
+#check .col{justify-content:flex-start;gap:18px}
+.ckTop{display:flex;align-items:center;gap:10px}.ckTop .sp{flex:1}
+.ckTop .lab{margin:0}
+#ckSay{font-size:clamp(26px,5vw,38px)}
+#ckKeys svg{width:100%;height:auto;max-height:120px}
+#ckNotes{display:flex;flex-wrap:wrap;gap:8px}
+.ckn{min-width:64px;padding:8px 12px;border-radius:12px;background:#16121d;border:1px solid var(--line);display:grid;gap:2px;text-align:center}
+.ckn b{font-weight:600;font-size:17px}.ckn small{font-size:12px;color:var(--mute)}
+.ckn.ok{border-color:rgba(94,240,176,.7);background:rgba(94,240,176,.12)}.ckn.ok small{color:#5ef0b0}
+.cktime{height:4px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden}.cktime b{display:block;height:100%;width:0;background:var(--amber)}
+.ckrow{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.ckrow span:last-child{color:var(--mute);text-align:right}.ckrow.ok span:last-child{color:#5ef0b0}
+.nt small{display:block;font-size:10px;line-height:1.1;color:var(--mute);font-weight:400;white-space:nowrap}
+#build{font-size:12px;color:var(--mute);opacity:.7;margin:0}
 @media(prefers-reduced-motion:reduce){#sheet,#home,#toast{transition:none}#pill{animation:none}}
 </style>
 </head>
@@ -207,10 +223,38 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
     <div class="mbar"><b id="micBar"></b></div>
     <div id="hearing">Microphone is off.</div>
     <button class="btn sec" id="bMic" style="min-height:44px">Turn on microphone</button>
+    <button class="btn sec" id="bCheck" style="min-height:44px">Run sound check (1 min)</button>
+    <button class="btn sec" id="bReport" style="min-height:44px">Copy detector report</button>
   </div>
   <p class="note">Tip: you can also tap the on-screen keys to play a note yourself.</p>
+  <p id="build"></p>
 </aside>
 
+<div id="check" hidden>
+  <div class="col">
+    <div class="ckTop"><span class="lab">Sound check</span><span class="sp"></span><span class="note" id="ckStep"></span><button class="ib" id="ckClose" aria-label="Close sound check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <section id="ckIntro">
+      <h2>Let Keyfall hear your piano</h2>
+      <p class="lede" style="margin-top:12px">About one minute. Put the phone exactly where you will use it, then follow the prompts: a few single notes, two chords and a scale. Keyfall records what the microphone hears and shows which notes get through, so the detection can be tuned to your piano and phone.</p>
+      <div class="row" style="margin-top:22px"><button class="btn pri" id="ckGo" style="flex:1">Start sound check</button></div>
+    </section>
+    <section id="ckRun" hidden style="display:grid;gap:16px">
+      <div><p class="lab" id="ckSub"></p><h2 id="ckSay"></h2></div>
+      <div id="ckKeys"></div>
+      <div id="ckNotes"></div>
+      <div><p class="lab">Microphone level</p><div class="mbar"><b id="ckLvl"></b></div></div>
+      <div class="cktime"><b id="ckProg"></b></div>
+    </section>
+    <section id="ckDone" hidden>
+      <h2>Sound check done</h2>
+      <p class="lede" style="margin:12px 0 8px">Notes Keyfall recognised:</p>
+      <div id="ckSum"></div>
+      <p class="note" style="margin-top:14px">Send the recording to Claude (it holds the sound and this summary) so the detection can be tuned to your setup. It stays on your phone unless you share it.</p>
+      <div class="row" style="margin-top:16px"><button class="btn pri" id="ckShare" style="flex:1">Share recording</button><button class="btn sec" id="ckCopy">Copy report</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn sec" id="ckAgain" style="flex:1">Run again</button><button class="btn sec" id="ckDoneB" style="flex:1">Done</button></div>
+    </section>
+  </div>
+</div>
 <div id="finish" hidden>
   <div class="card glass">
     <h2 id="fTitle">Song complete</h2>
@@ -525,7 +569,7 @@ class Listener{
 function explains(ps,f){for(const q of ps){const fq=freq(q);for(let k=1;k<=10;k++)if(Math.abs(1200*Math.log2(k*fq/f))<30)return true}return false}
 
 /* ---------- state ---------- */
-const S={view:'home',src:null,song:null,enabled:new Set(),playing:false,time:0,ni:0,si:0,heard:new Set(),armAt:0,waiting:false,waitSince:0,
+const S={why:{},diag:[],diagStep:-1,view:'home',src:null,song:null,enabled:new Set(),playing:false,time:0,ni:0,si:0,heard:new Set(),armAt:0,waiting:false,waitSince:0,
   listener:null,stream:null,usedP:new Float64Array(128).fill(-1),played:0,waitTotal:0,fromDemo:true};
 const cv=$('#stage'),ctx=cv.getContext('2d',{alpha:false});
 const V={W:0,H:0,dpr:1,hitY:0,kbH:0,keys:[],whites:[],blacks:[],ww:20,pps:100,sl:0,sr:0,sb:0};
@@ -696,21 +740,22 @@ function practice(dt,tn){
   let target=S.time+dt*set.speed;S.waiting=false;
   const st=song.steps[S.si];
   if(st){
-    if(!st.armed&&(st.t-S.time)/set.speed<=.3){st.armed=true;S.armAt=tn;S.heard.clear()}
+    if(!st.armed&&(st.t-S.time)/set.speed<=.3){st.armed=true;S.armAt=tn;S.heard.clear();S.why={}}
     if(st.armed&&L){
       let ctxSet=null;
       for(const p of st.pitches){
         if(S.heard.has(p))continue;
         // each note needs a fresh strike of its own (not one an earlier step already used) and the right pitch in the spectrum
-        if(p<28||p>103){if(L.lastOnset>=S.armAt-.4&&tn-L.lastOnset<1.5)S.heard.add(p);continue}
+        if(p<28||p>103){if(L.lastOnset>=S.armAt-.4&&tn-L.lastOnset<1.5)S.heard.add(p);else S.why[p]='no strike';continue}
         const s=freshStrike(L,p,st);
-        if(s===undefined||tn-s>1.5)continue;
+        if(s===undefined||tn-s>1.5){S.why[p]='no strike';continue}
         if(!ctxSet){ctxSet=new Set(st.pitches);for(let i=st.i-1;i>=0&&song.steps[i].t>S.time-3;i--)for(const n of song.steps[i].notes)ctxSet.add(n.p)}
-        if(L.present(p,ctxSet,T()))S.heard.add(p);
+        if(L.present(p,ctxSet,T()))S.heard.add(p);else S.why[p]=L.why||'unclear';
       }
     }
     if(S.heard.size>=stepNeed(st)){completeStep(st);return practice(0,tn)}
-    if(target>=st.t){target=st.t;S.waiting=true;st.waited=true;S.waitTotal+=dt}
+    if(target>=st.t){target=st.t;S.waiting=true;st.waited=true;S.waitTotal+=dt;
+      if(L&&tn-S.waitSince>4&&S.diagStep!==st.i){S.diagStep=st.i;(S.diag||(S.diag=[])).push({step:st.i,time:+S.time.toFixed(2),notes:st.pitches,heard:[...S.heard],why:{...S.why},rms:+L.rms.toFixed(5),noise:+L.noise.toFixed(5)});if(S.diag.length>40)S.diag.shift()}}
   }
   S.time=target;
   if(S.si>=song.steps.length&&S.time>=song.duration+.6)finish();
@@ -867,9 +912,9 @@ function updatePill(tn){
   const show=S.view==='play'&&set.mode==='practice'&&S.playing&&S.waiting&&st&&tn-S.waitSince>.35;
   if(!S.waiting)S.waitSince=tn;
   pill.hidden=!show;if(!show)return;
-  const key=st.i+'|'+[...S.heard].join(',');
+  const late=tn-S.waitSince>3,key=st.i+'|'+[...S.heard].join(',')+'|'+(late?JSON.stringify(S.why||{}):'');
   if(key===pillKey)return;pillKey=key;
-  $('#pillNotes').innerHTML=st.pitches.map(p=>`<span class="nt${S.heard.has(p)?' ok':''}" style="color:${st.color.base}"><span>${noteName(p)}</span></span>`).join('');
+  $('#pillNotes').innerHTML=st.pitches.map(p=>`<span class="nt${S.heard.has(p)?' ok':''}" style="color:${st.color.base}"><span>${noteName(p)}${late&&!S.heard.has(p)&&S.why&&S.why[p]?`<small>${S.why[p]==='no strike'?'not heard':'unclear'}</small>`:''}</span></span>`).join('');
 }
 
 /* settings sheet */
@@ -959,6 +1004,7 @@ function tick(){
   const tn=clock(),dt=Math.min(.05,tn-last);last=tn;
   frameAvg+=(dt-frameAvg)*.05;R.slow=frameAvg>.026;
   if(S.listener)S.listener.update(tn);
+  if(CK&&CK.run)checkTick(tn);
   const song=S.song;
   if(song){
     if(S.view==='home'){watch(dt*.9);if(S.time>song.duration+1.5)seek(song.first-1.5)}
@@ -979,12 +1025,122 @@ function tick(){
   requestAnimationFrame(tick);
 }
 
+/* ---------- sound check: records what the microphone hears and which prompted notes get through ---------- */
+const BUILD='2026-12-11 · 2';
+const CHECK=[
+  {say:'Stay quiet',sub:'Measuring the room',notes:[],dur:4},
+  {say:'Play middle C three times',sub:'C4 · one at a time, normal strength',notes:[60],dur:6},
+  {say:'Play the E♭ above it three times',sub:'E♭4 · the black key',notes:[63],dur:6},
+  {say:'Play a high C three times',sub:'C6 · two octaves above middle C',notes:[84],dur:6},
+  {say:'Play the C below middle C three times',sub:'C3',notes:[48],dur:6},
+  {say:'Play low G and its octave together, three times',sub:'G1 + G2 · left hand',notes:[31,43],dur:7},
+  {say:'Play this chord three times',sub:'C4 E♭4 G4 · C minor',notes:[60,63,67],dur:7},
+  {say:'Chord with bass, three times',sub:'C2 C3 + C4 E♭4 G4 · both hands',notes:[36,48,60,63,67],dur:8},
+  {say:'Play a C major scale up and back down',sub:'C4 to C5 and back · about one note a second',notes:[60,62,64,65,67,69,71,72],dur:14}];
+const ckName=p=>FLATS[p%12]+(Math.floor(p/12)-1);
+let CK=null;
+function miniKeys(notes){
+  const lo=Math.floor((Math.min(...notes)-0)/12)*12,hi=Math.max(lo+23,Math.ceil((Math.max(...notes)+1)/12)*12-1);
+  const wh=[],bl=[];for(let p=lo;p<=hi;p++)([1,3,6,8,10].includes(p%12)?bl:wh).push(p);
+  const W=wh.length*14,on=new Set(notes);let x=0;const pos={};
+  for(const p of wh){pos[p]=x;x+=14}
+  let svg=`<svg viewBox="0 0 ${W} 70" aria-hidden="true">`;
+  for(const p of wh)svg+=`<rect x="${pos[p]+.5}" y="0" width="13" height="70" rx="2" fill="${on.has(p)?'#ffb547':'#efeaf4'}"/>`+(p%12===0?`<text x="${pos[p]+7}" y="64" font-size="7" text-anchor="middle" fill="#6b6275">C${Math.floor(p/12)-1}</text>`:'');
+  for(const p of bl)svg+=`<rect x="${pos[p-1]+9.5}" y="0" width="9" height="42" rx="1.5" fill="${on.has(p)?'#ff9a3d':'#17141c'}"/>`;
+  return svg+'</svg>';
+}
+async function startCheck(){
+  try{await startMic()}catch(e){toast(e.message);return}
+  const L=S.listener,a=L.a;
+  if(CK&&CK.sp)try{CK.sp.disconnect()}catch(e){}
+  const sp=a.createScriptProcessor(4096,1,1);
+  CK={sp,chunks:[],n:0,sr:a.sampleRate,step:-1,steps:CHECK.map((c,i)=>({i,say:c.say,notes:c.notes,start:0,end:0,heard:{},strikes:{},presentNoStrike:{},why:{},onsets:0,maxRms:0,sumRms:0,frames:0})),run:true,seen:{}};
+  sp.onaudioprocess=e=>{if(!CK||!CK.run)return;CK.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));CK.n+=e.inputBuffer.length};
+  L.src.connect(sp);sp.connect(L.sink);
+  $('#ckIntro').hidden=true;$('#ckDone').hidden=true;$('#ckRun').hidden=false;
+}
+function ckRender(i){
+  const c=CHECK[i];$('#ckStep').textContent=`${i+1} / ${CHECK.length}`;
+  $('#ckSay').textContent=c.say;$('#ckSub').textContent=c.sub;
+  $('#ckKeys').innerHTML=c.notes.length?miniKeys(c.notes):'';
+  $('#ckNotes').innerHTML=c.notes.map(p=>`<div class="ckn" data-p="${p}"><b>${ckName(p)}</b><small>waiting</small></div>`).join('');
+}
+function checkTick(tn){
+  const L=S.listener;if(!L||!CK||!CK.run)return;
+  const el=CK.n/CK.sr;let acc=0,i=0;for(;i<CHECK.length;i++){if(el<acc+CHECK[i].dur)break;acc+=CHECK[i].dur}
+  if(i!==CK.step){
+    if(CK.step>=0){const st=CK.steps[CK.step];st.end=el}
+    if(i>=CHECK.length)return finishCheck();
+    CK.step=i;const st=CK.steps[i];st.start=el;st.t0=tn;ckRender(i);
+    for(let p=21;p<=108;p++)CK.seen[p]=L.lastStrike[p];
+  }
+  const st=CK.steps[CK.step],c=CHECK[CK.step];
+  $('#ckLvl').style.width=(L.level*100).toFixed(0)+'%';
+  $('#ckProg').style.width=((el-acc)/c.dur*100).toFixed(1)+'%';
+  st.frames++;st.sumRms+=L.rms;st.maxRms=Math.max(st.maxRms,L.rms);st.onsets=L.onsets-(st.on0??(st.on0=L.onsets));
+  if(!c.notes.length){st.noise=L.noise;return}
+  const ctx=new Set(c.notes);
+  for(const p of c.notes){
+    if(L.lastStrike[p]!==CK.seen[p]){CK.seen[p]=L.lastStrike[p];st.strikes[p]=(st.strikes[p]||0)+1}
+    const struck=tn-L.lastStrike[p]<1.5&&L.lastStrike[p]>=st.t0;
+    const pres=L.present(p,ctx,T()),why=L.why||'';
+    if(pres&&struck){if(st.heard[p]===undefined){st.heard[p]=+(el).toFixed(2)}}
+    else if(pres&&!struck)st.presentNoStrike[p]=(st.presentNoStrike[p]||0)+1;
+    else if(!pres&&L.rms>L.gate){const w=st.why[p]||(st.why[p]={});const k=why||'quiet';w[k]=(w[k]||0)+1}
+    const chip=$(`#ckNotes [data-p="${p}"] small`);
+    if(chip){const ok=st.heard[p]!==undefined;chip.parentNode.classList.toggle('ok',ok);chip.textContent=ok?'heard':(st.strikes[p]?`struck ${st.strikes[p]}×`:'waiting')}
+  }
+}
+function ckReport(){
+  const L=S.listener,tr=S.stream&&S.stream.getAudioTracks()[0];
+  return {app:'Keyfall',build:BUILD,date:new Date().toISOString(),ua:navigator.userAgent,sampleRate:L&&L.a.sampleRate,baseLatency:L&&L.a.baseLatency,
+    track:tr?{label:tr.label,settings:tr.getSettings(),constraints:tr.getConstraints()}:null,sens:set.sens,threshold:T(),
+    steps:CK?CK.steps.map(st=>({i:st.i,say:st.say,notes:st.notes,start:+st.start.toFixed(3),end:+st.end.toFixed(3),heard:st.heard,strikes:st.strikes,presentNoStrike:st.presentNoStrike,why:st.why,onsets:st.onsets,meanRms:st.frames?+(st.sumRms/st.frames).toFixed(5):0,maxRms:+st.maxRms.toFixed(5),noise:st.noise})):[],
+    practice:S.diag||[]};
+}
+function finishCheck(){
+  CK.run=false;try{CK.sp.disconnect()}catch(e){}
+  $('#ckRun').hidden=true;$('#ckDone').hidden=false;$('#ckStep').textContent='';
+  $('#ckSum').innerHTML=CK.steps.filter(st=>st.notes.length).map(st=>{const got=st.notes.filter(p=>st.heard[p]!==undefined).length,ok=got===st.notes.length;
+    return `<div class="ckrow${ok?' ok':''}"><span>${esc(st.notes.map(ckName).join(' '))}</span><span>${ok?'all heard':got?`${got} of ${st.notes.length} heard`:'not heard'}</span></div>`}).join('');
+  CK.report=ckReport();
+}
+function wavBlob(chunks,sr,comment){
+  let n=0;for(const c of chunks)n+=c.length;
+  const txt=new TextEncoder().encode(comment+'\0'),tl=txt.length+(txt.length&1),listLen=4+8+tl;
+  const buf=new ArrayBuffer(44+n*2+8+listLen),v=new DataView(buf);let o=0;
+  const w4=s=>{for(let i=0;i<4;i++)v.setUint8(o++,s.charCodeAt(i))},u32=x=>{v.setUint32(o,x,true);o+=4},u16=x=>{v.setUint16(o,x,true);o+=2};
+  w4('RIFF');u32(buf.byteLength-8);w4('WAVE');w4('fmt ');u32(16);u16(1);u16(1);u32(sr);u32(sr*2);u16(2);u16(16);
+  w4('LIST');u32(listLen);w4('INFO');w4('ICMT');u32(tl);new Uint8Array(buf,o,txt.length).set(txt);o+=tl;
+  w4('data');u32(n*2);for(const c of chunks)for(let i=0;i<c.length;i++){const x=Math.max(-1,Math.min(1,c[i]));v.setInt16(o,x<0?x*32768:x*32767,true);o+=2}
+  return new Blob([buf],{type:'audio/wav'});
+}
+async function shareCheck(){
+  if(!CK||!CK.report)return;
+  const stamp=new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
+  const f=new File([wavBlob(CK.chunks,CK.sr,JSON.stringify(CK.report))],`keyfall-soundcheck-${stamp}.wav`,{type:'audio/wav'});
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Keyfall sound check'});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);toast('Saved to your downloads.');
+}
+async function copyText(t){try{await navigator.clipboard.writeText(t);toast('Report copied. Paste it into the chat.')}catch(e){toast('Could not copy on this browser.')}}
+function openCheck(){openSheet(false);$('#check').hidden=false;$('#ckIntro').hidden=false;$('#ckRun').hidden=true;$('#ckDone').hidden=true;$('#ckStep').textContent=''}
+function closeCheck(){if(CK){CK.run=false;try{CK.sp.disconnect()}catch(e){}}$('#check').hidden=true}
+$('#bCheck').addEventListener('click',openCheck);
+$('#ckGo').addEventListener('click',startCheck);
+$('#ckAgain').addEventListener('click',startCheck);
+$('#ckClose').addEventListener('click',closeCheck);
+$('#ckDoneB').addEventListener('click',closeCheck);
+$('#ckShare').addEventListener('click',shareCheck);
+$('#ckCopy').addEventListener('click',()=>CK&&CK.report&&copyText(JSON.stringify(CK.report)));
+$('#bReport').addEventListener('click',()=>copyText(JSON.stringify(Object.assign(ckReport(),{steps:CK&&CK.report?CK.report.steps:[]}))));
+$('#build').textContent='Build '+BUILD;
+
 /* ---------- boot ---------- */
 const DEMO=demoSource();
 S.src=DEMO;S.enabled=new Set([0,1]);
 syncSettings();updateModeUI();renderSamples();renderRecent();updateMicUI();
 rebuild();requestAnimationFrame(tick);
-window.__keyfall={S,set,practice,parseMidi,buildSong,loadBytes,useSource,ensureAudio,Listener,freq,seek,completeStep,get AC(){return AC}};
+window.__keyfall={S,set,practice,parseMidi,buildSong,loadBytes,useSource,ensureAudio,Listener,freq,seek,completeStep,wavBlob,get CK(){return CK},get AC(){return AC}};
 }
 
 /* ---------- installable app: offline cache ---------- */

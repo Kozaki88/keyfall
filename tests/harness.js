@@ -115,3 +115,44 @@ export async function runAll() {
   add(await sim('How Cruel, A instead of A♭ in the bass', hc, { play: st => st.pitches.map(p => p % 12 === 8 && p < 48 ? p + 1 : p) }), '8: stop at the first A♭ bar');
   return out.join('\n');
 }
+
+// Replay a sound-check recording made on a real phone (Settings → Run sound check → Share recording).
+// Put the .wav in recordings/ (git-ignored) and run:  await h.replay('/recordings/<file>.wav')
+// It runs the same Listener over the real audio and scores each prompted step like the sound check does.
+export function readReport(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  for (let i = 12; i + 8 <= u8.length;) {
+    const id = String.fromCharCode(...u8.subarray(i, i + 4)), len = dv.getUint32(i + 4, true);
+    if (id === 'LIST') { const j = i + 12; if (String.fromCharCode(...u8.subarray(j, j + 4)) === 'ICMT') return JSON.parse(new TextDecoder().decode(u8.subarray(j + 8, j + 8 + dv.getUint32(j + 4, true))).replace(/\0+$/, '')); }
+    i += 8 + len + (len & 1);
+  }
+  return null;
+}
+export async function replay(url, { gain = 1 } = {}) {
+  const buf = await (await fetch(url)).arrayBuffer();
+  const rep = readReport(buf), sr = rep?.sampleRate || 48000;
+  const dec = await new OfflineAudioContext(1, 1, sr).decodeAudioData(buf.slice(0));
+  const oc = new OfflineAudioContext(1, dec.length, sr), src = oc.createBufferSource(), g = oc.createGain();
+  src.buffer = dec; g.gain.value = gain; src.connect(g); src.start();
+  const L = new K.Listener(oc, g), steps = rep.steps.map(s => ({ ...s, got: {}, n: {}, why: {}, pns: {} }));
+  const seen = {};
+  for (let t = Q; t < dec.duration - Q; t += Q) oc.suspend(t).then(() => {
+    const now = oc.currentTime; L.update(now);
+    const st = steps.find(s => now >= s.start && now < s.end);
+    if (st && st.notes.length) {
+      if (st.t0 === undefined) { st.t0 = now; for (let p = 21; p <= 108; p++) seen[p] = L.lastStrike[p]; }
+      const ctx = new Set(st.notes);
+      for (const p of st.notes) {
+        if (L.lastStrike[p] !== seen[p]) { seen[p] = L.lastStrike[p]; st.n[p] = (st.n[p] || 0) + 1; }
+        const struck = now - L.lastStrike[p] < 1.5 && L.lastStrike[p] >= st.t0, pres = L.present(p, ctx, 20 - K.set.sens * 1.4);
+        if (pres && struck) { if (st.got[p] === undefined) st.got[p] = +now.toFixed(2); }
+        else if (pres) st.pns[p] = (st.pns[p] || 0) + 1;
+        else if (L.rms > L.gate) { const w = st.why[p] || (st.why[p] = {}); const k = L.why || 'quiet'; w[k] = (w[k] || 0) + 1; }
+      }
+    }
+    oc.resume();
+  });
+  await oc.startRendering();
+  return { phone: rep.ua, build: rep.build, track: rep.track?.settings, onPhone: rep.steps.map(s => `${s.say}: ${s.notes.filter(p => s.heard[p] !== undefined).length}/${s.notes.length}`),
+    here: steps.filter(s => s.notes.length).map(s => ({ say: s.say, heard: `${s.notes.filter(p => s.got[p] !== undefined).length}/${s.notes.length}`, strikes: s.n, presentWithoutStrike: s.pns, why: s.why })) };
+}
