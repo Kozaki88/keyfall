@@ -138,11 +138,12 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
 .card .row{justify-content:center}
 #drop{position:fixed;inset:12px;border:2px dashed rgba(255,181,71,.7);border-radius:24px;display:grid;place-items:center;background:rgba(7,6,11,.7);font-size:20px;font-weight:600;z-index:30;pointer-events:none}
 /* sound check */
-#check{position:fixed;inset:0;z-index:60;background:rgba(7,6,11,.97);overflow-y:auto;-webkit-overflow-scrolling:touch}
+#check{position:fixed;inset:0;z-index:60;background:#0b0910;overflow-y:auto;-webkit-overflow-scrolling:touch}
 #check .col{justify-content:flex-start;gap:18px}
 .ckTop{display:flex;align-items:center;gap:10px}.ckTop .sp{flex:1}
 .ckTop .lab{margin:0}
 #ckSay{font-size:clamp(26px,5vw,38px)}
+#segKeys,#segKeys2{grid-template-columns:repeat(4,minmax(0,1fr))}
 #ckKeys svg{width:100%;height:auto;max-height:120px}
 #ckNotes{display:flex;flex-wrap:wrap;gap:8px}
 .ckn{min-width:64px;padding:8px 12px;border-radius:12px;background:#16121d;border:1px solid var(--line);display:grid;gap:2px;text-align:center}
@@ -215,6 +216,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
   <div class="set"><label for="sSpeed">Speed <output id="oSpeed"></output></label><input type="range" id="sSpeed" min="0.25" max="1.5" step="0.05"></div>
   <div class="set"><label for="sLook">Look-ahead <output id="oLook"></output></label><input type="range" id="sLook" min="1.5" max="6" step="0.25"><p>How many seconds of music are visible above the keys.</p></div>
   <div class="set"><label for="sSens">Microphone sensitivity <output id="oSens"></output></label><input type="range" id="sSens" min="1" max="10" step="1"><p>Raise it if correct notes are missed; lower it if wrong notes get through.</p></div>
+  <div class="set"><label>Your keyboard</label><div class="seg" id="segKeys"><button data-v="88">88 keys</button><button data-v="76">76</button><button data-v="61">61</button><button data-v="49">49</button></div><p id="keysNote"></p></div>
   <div class="set"><label>Chords count when you play</label><div class="seg" id="segChords"><button data-v="all">Every note</button><button data-v="most">Most notes</button></div></div>
   <button class="tg" role="switch" id="tNames"><span>Show note names</span><i></i></button>
   <button class="tg" role="switch" id="tSound"><span>Sound in Watch mode</span><i></i></button>
@@ -223,7 +225,8 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
     <div class="mbar"><b id="micBar"></b></div>
     <div id="hearing">Microphone is off.</div>
     <button class="btn sec" id="bMic" style="min-height:44px">Turn on microphone</button>
-    <button class="btn sec" id="bCheck" style="min-height:44px">Run sound check (1 min)</button>
+    <p class="note" id="tuneNote"></p>
+    <button class="btn sec" id="bCheck" style="min-height:44px">Run sound check</button>
     <button class="btn sec" id="bReport" style="min-height:44px">Copy detector report</button>
   </div>
   <p class="note">Tip: you can also tap the on-screen keys to play a note yourself.</p>
@@ -235,7 +238,9 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
     <div class="ckTop"><span class="lab">Sound check</span><span class="sp"></span><span class="note" id="ckStep"></span><button class="ib" id="ckClose" aria-label="Close sound check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <section id="ckIntro">
       <h2>Let Keyfall hear your piano</h2>
-      <p class="lede" style="margin-top:12px">About one minute. Put the phone exactly where you will use it, then follow the prompts: a few single notes, two chords and a scale. Keyfall records what the microphone hears and shows which notes get through, so the detection can be tuned to your piano and phone.</p>
+      <p class="lede" style="margin-top:12px">Put the phone exactly where you will use it, then follow the prompts at your own pace: a few single notes, two chords and a scale. Each step moves on once Keyfall hears it. It measures your piano’s tuning and records what the microphone hears, so detection can be tuned to your piano and phone.</p>
+      <p class="lab" style="margin-top:22px">How many keys does your keyboard have?</p>
+      <div class="seg" id="segKeys2"><button data-v="88">88</button><button data-v="76">76</button><button data-v="61">61</button><button data-v="49">49</button></div>
       <div class="row" style="margin-top:22px"><button class="btn pri" id="ckGo" style="flex:1">Start sound check</button></div>
     </section>
     <section id="ckRun" hidden style="display:grid;gap:16px">
@@ -244,6 +249,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
       <div id="ckNotes"></div>
       <div><p class="lab">Microphone level</p><div class="mbar"><b id="ckLvl"></b></div></div>
       <div class="cktime"><b id="ckProg"></b></div>
+      <div class="row"><button class="btn sec" id="ckNext" style="flex:1">Skip</button></div>
     </section>
     <section id="ckDone" hidden>
       <h2>Sound check done</h2>
@@ -285,7 +291,8 @@ const lowerBound=(a,t)=>{let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if
 
 const store={get(k,d){try{const v=localStorage.getItem('keyfall.'+k);return v?JSON.parse(v):d}catch(e){return d}},
   set(k,v){try{localStorage.setItem('keyfall.'+k,JSON.stringify(v));return true}catch(e){return false}}};
-const DEF={speed:1,look:3,sens:6,chords:'all',names:true,sound:true,mode:'practice'};
+const DEF={speed:1,look:3,sens:6,chords:'all',names:true,sound:true,mode:'practice',keys:88,tune:0};
+const KEYR={88:[21,108],76:[28,103],61:[36,96],49:[36,84]}; // lowest and highest key of common keyboard sizes
 const set=Object.assign({},DEF,store.get('settings',{}));
 const saveSet=()=>store.set('settings',set);
 
@@ -417,9 +424,11 @@ function demoSource(){
 
 /* ---------- song model: steps + colours ---------- */
 function buildSong(src,enabled){
-  const notes=src.notes.filter(n=>enabled.has(n.part)).map(n=>({p:n.p,t:n.t,d:n.d,v:n.v||80,part:n.part})).sort((a,b)=>a.t-b.t||a.p-b.p);
-  const steps=[];let cur=null;
-  for(const n of notes){if(!cur||n.t-cur.t>.045){cur={t:n.t,notes:[]};steps.push(cur)}cur.notes.push(n);n.step=cur}
+  const [kLo,kHi]=KEYR[set.keys]||KEYR[88];let moved=0;
+  const fold=p=>{let q=p;while(q<kLo)q+=12;while(q>kHi)q-=12;if(q!==p)moved++;return q}; // a key the keyboard doesn't have: same note, nearest octave it does
+  const all=src.notes.filter(n=>enabled.has(n.part)).map(n=>({p:fold(n.p),t:n.t,d:n.d,v:n.v||80,part:n.part})).sort((a,b)=>a.t-b.t||a.p-b.p);
+  const steps=[],notes=[];let cur=null;
+  for(const n of all){if(!cur||n.t-cur.t>.045){cur={t:n.t,notes:[]};steps.push(cur)}if(cur.notes.some(m=>m.p===n.p))continue;cur.notes.push(n);n.step=cur;notes.push(n)}
   let prevKey=null,ci=-1,lo=127,hi=0,dur=0,maxD=0;
   steps.forEach((s,i)=>{
     s.i=i;s.pitches=[...new Set(s.notes.map(n=>n.p))].sort((a,b)=>a-b);
@@ -430,7 +439,7 @@ function buildSong(src,enabled){
   });
   if(!notes.length){lo=48;hi=72}
   NAMES=src.flats?FLATS:SHARPS;
-  return {name:src.name,notes,steps,lo,hi,duration:dur,maxD,first:notes.length?notes[0].t:0};
+  return {name:src.name,notes,steps,lo,hi,duration:dur,maxD,first:notes.length?notes[0].t:0,moved};
 }
 
 /* ---------- audio: synth for Watch mode ---------- */
@@ -459,6 +468,7 @@ function pluck(p,vel,dur){
 }
 
 /* ---------- listener: checks the microphone for the expected notes ---------- */
+let TUNEF=2**((+set.tune||0)/1200);const lf=p=>freq(p)*TUNEF; // the piano's own tuning (sound check measures it), e.g. +15 cents = A 444 Hz
 class Listener{
   constructor(a,src){
     this.a=a;this.src=src;
@@ -473,9 +483,12 @@ class Listener{
     this.td=new Float32Array(this.sm.fftSize);this.ss=new Float32Array(this.sm.frequencyBinCount);this.prev=new Float32Array(this.sm.frequencyBinCount).fill(-160);
     this.rms=0;this.noise=.01;this.mins=[];this.bk=-1;this.gate=.003;this.hist=[];this.flux=[];this.lastOnset=-10;this.level=0;this.t=0;this.onsets=0;this.list=[];
     // per-note strike detector: energy at each note's own partials in the short window
-    const bz=a.sampleRate/this.sm.fftSize;this.pb=[];
-    for(let p=21;p<=108;p++){const b=new Set();for(let k=1;k<=8&&b.size<6;k++){const f=k*freq(p);if(f>=100&&f<=5000)b.add(Math.round(f/bz))}this.pb[p]=[...b]}
+    this.retune();
     this.low=new Float32Array(128).fill(-200);this.snap=new Float32Array(128).fill(-200);this.lastStrike=new Float64Array(128).fill(-10);this.prevE=new Float32Array(128).fill(-200);this.strikes=[...Array(128)].map(()=>[]);
+  }
+  retune(){ // (re)compute every note's partial bins for the current tuning
+    const bz=this.a.sampleRate/this.sm.fftSize;this.pb=[];this.up=null;
+    for(let p=21;p<=108;p++){const b=new Set();for(let k=1;k<=8&&b.size<6;k++){const f=k*lf(p);if(f>=100&&f<=5000)b.add(Math.round(f/bz))}this.pb[p]=[...b]}
   }
   update(t){
     if(t-this.t<.012)return;this.t=t;
@@ -518,7 +531,7 @@ class Listener{
     // which key was it? the struck key's upper partials grow in the long window after the strike
     for(let p=21;p<=108;p++){const q=this.strikes[p];for(const x of q){if(x.rose||t-x.t>.45)continue;const u=this.upper(p);for(let i=0;i<u.length;i++)if(this.pk(u[i])>=x.snap[i]+3){x.rose=true;break}}}
   }
-  upper(p){if(!this.up)this.up=[];if(!this.up[p]){const f0=freq(p),u=[];for(let k=1;k<=10&&u.length<2;k++){const f=f0*k;if(f>=400&&f<=5000)u.push(f)}this.up[p]=u}return this.up[p]}
+  upper(p){if(!this.up)this.up=[];if(!this.up[p]){const f0=lf(p),u=[];for(let k=1;k<=10&&u.length<2;k++){const f=f0*k;if(f>=400&&f<=5000)u.push(f)}this.up[p]=u}return this.up[p]}
   sal(f,cLo=35,cHi=35){
     const bh=this.binHz,c=Math.round(f/bh);
     let i0=Math.floor(f*2**(-cLo/1200)/bh),i1=Math.ceil(f*2**(cHi/1200)/bh);
@@ -538,13 +551,20 @@ class Listener{
   pk(f){const bh=this.binHz;const i0=Math.max(2,Math.floor(f*2**(-.03)/bh)),i1=Math.min(this.maxBin,Math.ceil(f*2**(.03)/bh));let m=-200;for(let i=i0;i<=i1;i++)if(this.spec[i]>m)m=this.spec[i];return m}
   present(p,ctx,T){
     if(this.rms<.0008)return false;
-    const f0=freq(p),h=k=>this.sal(f0*k,35,k>=3?35+k*8:35);
+    const f0=lf(p),h=k=>this.sal(f0*k,35,k>=3?35+k*8:35);
     let ok;
     if(f0>=1300)ok=h(1)>=T;
     else if(f0>=150){const h1=h(1);ok=h1>=T&&(h(2)>=T*.5||h(3)>=T*.5)}
     else if(f0>=75){const v=[h(1),h(2),h(3),h(4)];ok=v.filter(x=>x>=T).length>=2&&(v[1]>=T*.7||v[0]>=T)}
     else ok=[h(2),h(3),h(4),h(5)].filter(x=>x>=T).length>=2;
     this.why='harmonics';if(!ok)return false;
+    if(f0<500){ // C4 played for C3 looks like C3 with its odd partials missing: require one of them, unless another expected note covers it
+      const oth=[...ctx].filter(q=>q!==p),odd=[1,3,5].map(k=>[k,f0*k]).filter(([,f])=>f>=90&&f<=4000);
+      if(odd.length&&!odd.some(([,f])=>explains(oth,f))){
+        const ev=Math.max(...[2,4].map(k=>this.pkH(f0*k))),oddOk=odd.some(([k,f])=>h(k)>=T*.6&&this.pkH(f)>=ev-30); // odd partials must be real tones, not hiss far below the even ones
+        if(!oddOk){this.why='octave up';return false}
+      }
+    }
     // the peak must be this note's own, not leakage from a note a semitone away (unless the music explains that neighbour)
     let n=0;
     for(let k=1;k<=4&&n<2;k++){
@@ -566,7 +586,7 @@ class Listener{
   }
   close(){try{this.src.disconnect();this.sink.disconnect()}catch(e){}}
 }
-function explains(ps,f){for(const q of ps){const fq=freq(q);for(let k=1;k<=10;k++)if(Math.abs(1200*Math.log2(k*fq/f))<30)return true}return false}
+function explains(ps,f){for(const q of ps){const fq=lf(q);for(let k=1;k<=10;k++)if(Math.abs(1200*Math.log2(k*fq/f))<30)return true}return false}
 
 /* ---------- state ---------- */
 const S={why:{},diag:[],diagStep:-1,view:'home',src:null,song:null,enabled:new Set(),playing:false,time:0,ni:0,si:0,heard:new Set(),armAt:0,waiting:false,waitSince:0,
@@ -843,7 +863,7 @@ function showSongPanel(){
   const src=S.src,song=S.song;
   $('#pStart').hidden=true;$('#pSong').hidden=false;
   $('#sName').textContent=src.name;
-  $('#sMeta').textContent=`${fmt(song.duration)} · ${song.notes.length} notes · ${song.steps.length} steps`;
+  $('#sMeta').textContent=songMeta();
   $('#parts').innerHTML=src.parts.map(g=>`<button class="chip" data-part="${g.id}" aria-pressed="${S.enabled.has(g.id)}">${esc(g.label)} <small>${g.count}</small></button>`).join('');
   $('#bStart').disabled=!S.enabled.size;
   updateModeUI();home.scrollTop=0;
@@ -926,10 +946,18 @@ function syncSettings(){
   for(const id of ['sSpeed','sLook','sSens']){const el=$('#'+id);el.style.setProperty('--p',(100*(el.value-el.min)/(el.max-el.min))+'%')}
   document.querySelectorAll('#segChords button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===set.chords));
   $('#tNames').setAttribute('aria-checked',set.names);$('#tSound').setAttribute('aria-checked',set.sound);
+  document.querySelectorAll('#segKeys button,#segKeys2 button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===+set.keys));
+  const [kl,kh]=KEYR[set.keys]||KEYR[88];$('#keysNote').textContent=`${ckName(kl)} to ${ckName(kh)}. Notes below or above your keyboard are moved by an octave.`;
+  $('#tuneNote').textContent='Piano tuning: '+tuneText()+(set.tune?' (measured by the sound check)':'');
 }
+function tuneText(){const c=+set.tune||0;return (c>0?'+':'')+c+' cents · A = '+(440*2**(c/1200)).toFixed(1).replace(/\.0$/,'')+' Hz'}
+function songMeta(){const g=S.song;return `${fmt(g.duration)} · ${g.notes.length} notes · ${g.steps.length} steps`+(g.moved?` · ${g.moved} moved an octave to fit ${set.keys} keys`:'')}
+function setKeys(v){set.keys=+v;saveSet();syncSettings();if(S.src&&S.enabled.size){const t=S.time;rebuild();if(S.view==='play')seek(t);$('#sMeta').textContent=songMeta()}}
 $('#sSpeed').addEventListener('input',e=>{set.speed=+e.target.value;syncSettings();saveSet()});
 $('#sLook').addEventListener('input',e=>{set.look=+e.target.value;V.pps=V.hitY/set.look;syncSettings();saveSet()});
 $('#sSens').addEventListener('input',e=>{set.sens=+e.target.value;syncSettings();saveSet()});
+$('#segKeys').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setKeys(b.dataset.v)});
+$('#segKeys2').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setKeys(b.dataset.v)});
 $('#segChords').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;set.chords=b.dataset.v;syncSettings();saveSet()});
 $('#tNames').addEventListener('click',()=>{set.names=!set.names;syncSettings();saveSet()});
 $('#tSound').addEventListener('click',()=>{set.sound=!set.sound;syncSettings();saveSet()});
@@ -959,7 +987,7 @@ $('#parts').addEventListener('click',e=>{
   const b=e.target.closest('[data-part]');if(!b)return;const id=+b.dataset.part;
   S.enabled.has(id)?S.enabled.delete(id):S.enabled.add(id);
   b.setAttribute('aria-pressed',S.enabled.has(id));$('#bStart').disabled=!S.enabled.size;
-  if(S.enabled.size){rebuild();$('#sMeta').textContent=`${fmt(S.song.duration)} · ${S.song.notes.length} notes · ${S.song.steps.length} steps`}
+  if(S.enabled.size){rebuild();$('#sMeta').textContent=songMeta()}
 });
 document.querySelectorAll('.mode').forEach(b=>b.addEventListener('click',()=>{set.mode=b.dataset.mode;saveSet();updateModeUI()}));
 $('#bStart').addEventListener('click',startPlay);
@@ -1026,19 +1054,23 @@ function tick(){
 }
 
 /* ---------- sound check: records what the microphone hears and which prompted notes get through ---------- */
-const BUILD='2026-12-11 · 2';
-const CHECK=[
-  {say:'Stay quiet',sub:'Measuring the room',notes:[],dur:4},
-  {say:'Play middle C three times',sub:'C4 · one at a time, normal strength',notes:[60],dur:6},
-  {say:'Play the E♭ above it three times',sub:'E♭4 · the black key',notes:[63],dur:6},
-  {say:'Play a high C three times',sub:'C6 · two octaves above middle C',notes:[84],dur:6},
-  {say:'Play the C below middle C three times',sub:'C3',notes:[48],dur:6},
-  {say:'Play low G and its octave together, three times',sub:'G1 + G2 · left hand',notes:[31,43],dur:7},
-  {say:'Play this chord three times',sub:'C4 E♭4 G4 · C minor',notes:[60,63,67],dur:7},
-  {say:'Chord with bass, three times',sub:'C2 C3 + C4 E♭4 G4 · both hands',notes:[36,48,60,63,67],dur:8},
-  {say:'Play a C major scale up and back down',sub:'C4 to C5 and back · about one note a second',notes:[60,62,64,65,67,69,71,72],dur:14}];
+const BUILD='2026-12-11 · 3';
+function ckSteps(){ // prompts fitted to the player's keyboard
+  const [lo]=KEYR[set.keys]||KEYR[88];let g=lo;while(g%12!==7)g++;let c=Math.max(lo,24);while(c%12)c++;if(c<36)c=36;
+  const nm=p=>ckName(p);
+  return [
+    {say:'Stay quiet for a moment',sub:'Measuring the room',notes:[],dur:4},
+    {say:'Play middle C',sub:'C4 · play it again if it doesn’t turn green',notes:[60],tune:true},
+    {say:'Play the E♭ just above it',sub:'E♭4 · the black key',notes:[63],tune:true},
+    {say:'Play the C two octaves up',sub:'C6',notes:[84],tune:true},
+    {say:'Play the C below middle C',sub:'C3',notes:[48],tune:true},
+    {say:`Play low ${nm(g).replace(/\d+$/,'')} and the ${nm(g).replace(/\d+$/,'')} above it together`,sub:`${nm(g)} + ${nm(g+12)} · left hand`,notes:[g,g+12]},
+    {say:'Play this chord',sub:'C4 E♭4 G4 · C minor',notes:[60,63,67]},
+    {say:'Play the chord with a bass octave',sub:`${nm(c)} ${nm(c+12)} + C4 E♭4 G4 · both hands`,notes:[c,c+12,60,63,67]},
+    {say:'Play a C major scale, slowly',sub:'C4 up to C5',notes:[60,62,64,65,67,69,71,72]}];
+}
 const ckName=p=>FLATS[p%12]+(Math.floor(p/12)-1);
-let CK=null;
+let CK=null,CHECK=[];
 function miniKeys(notes){
   const lo=Math.floor((Math.min(...notes)-0)/12)*12,hi=Math.max(lo+23,Math.ceil((Math.max(...notes)+1)/12)*12-1);
   const wh=[],bl=[];for(let p=lo;p<=hi;p++)([1,3,6,8,10].includes(p%12)?bl:wh).push(p);
@@ -1053,8 +1085,9 @@ async function startCheck(){
   try{await startMic()}catch(e){toast(e.message);return}
   const L=S.listener,a=L.a;
   if(CK&&CK.sp)try{CK.sp.disconnect()}catch(e){}
+  CHECK=ckSteps();
   const sp=a.createScriptProcessor(4096,1,1);
-  CK={sp,chunks:[],n:0,sr:a.sampleRate,step:-1,steps:CHECK.map((c,i)=>({i,say:c.say,notes:c.notes,start:0,end:0,heard:{},strikes:{},presentNoStrike:{},why:{},onsets:0,maxRms:0,sumRms:0,frames:0})),run:true,seen:{}};
+  CK={sp,chunks:[],n:0,sr:a.sampleRate,step:-1,cents:[],tune0:set.tune,steps:CHECK.map((c,i)=>({i,say:c.say,notes:c.notes,start:0,end:0,heard:{},strikes:{},presentNoStrike:{},why:{},onsets:0,maxRms:0,sumRms:0,frames:0})),run:true,seen:{}};
   sp.onaudioprocess=e=>{if(!CK||!CK.run)return;CK.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));CK.n+=e.inputBuffer.length};
   L.src.connect(sp);sp.connect(L.sink);
   $('#ckIntro').hidden=true;$('#ckDone').hidden=true;$('#ckRun').hidden=false;
@@ -1064,45 +1097,70 @@ function ckRender(i){
   $('#ckSay').textContent=c.say;$('#ckSub').textContent=c.sub;
   $('#ckKeys').innerHTML=c.notes.length?miniKeys(c.notes):'';
   $('#ckNotes').innerHTML=c.notes.map(p=>`<div class="ckn" data-p="${p}"><b>${ckName(p)}</b><small>waiting</small></div>`).join('');
+  $('#ckNext').hidden=!c.notes.length;$('#ckNext').textContent='Skip';
+}
+function ckGoto(i){
+  const L=S.listener,el=CK.n/CK.sr;
+  if(CK.step>=0)CK.steps[CK.step].end=el;
+  if(i>=CHECK.length)return finishCheck();
+  CK.step=i;const st=CK.steps[i];st.start=el;st.t0=L.t;st.doneAt=null;ckRender(i);
+  for(let p=21;p<=108;p++)CK.seen[p]=L.lastStrike[p];
+}
+// tuning: the exact frequency of a struck note's lowest clear partial, in the long window
+function ckMeasure(L,p){
+  L.pkH(100);const sp=L.hspec,bh=L.a.sampleRate/L.huge.fftSize;
+  for(let k=1;k<=3;k++){
+    const f=freq(p)*k;if(f<150||f>2500)continue;
+    const i0=Math.floor(f*2**(-.06)/bh),i1=Math.ceil(f*2**(.06)/bh);let m=i0;for(let i=i0;i<=i1;i++)if(sp[i]>sp[m])m=i;
+    if(m<=i0||m>=i1||sp[m]<-75||sp[m]<sp[m-1]||sp[m]<sp[m+1])continue;
+    const a=sp[m-1],b=sp[m],c=sp[m+1],d=(a-c)/(2*(a-2*b+c));if(!isFinite(d))continue;
+    return 1200*Math.log2((m+d)*bh/f);
+  }
+  return null;
+}
+function ckApplyTune(){
+  if(CK.cents.length<4)return;const v=[...CK.cents].sort((a,b)=>a-b),med=v[v.length>>1];
+  if(Math.abs(med)>60)return;set.tune=Math.round(med);TUNEF=2**(set.tune/1200);saveSet();if(S.listener)S.listener.retune();syncSettings();
 }
 function checkTick(tn){
   const L=S.listener;if(!L||!CK||!CK.run)return;
-  const el=CK.n/CK.sr;let acc=0,i=0;for(;i<CHECK.length;i++){if(el<acc+CHECK[i].dur)break;acc+=CHECK[i].dur}
-  if(i!==CK.step){
-    if(CK.step>=0){const st=CK.steps[CK.step];st.end=el}
-    if(i>=CHECK.length)return finishCheck();
-    CK.step=i;const st=CK.steps[i];st.start=el;st.t0=tn;ckRender(i);
-    for(let p=21;p<=108;p++)CK.seen[p]=L.lastStrike[p];
-  }
-  const st=CK.steps[CK.step],c=CHECK[CK.step];
+  const el=CK.n/CK.sr;
+  if(CK.step<0)return ckGoto(0);
+  const st=CK.steps[CK.step],c=CHECK[CK.step],since=el-st.start;
   $('#ckLvl').style.width=(L.level*100).toFixed(0)+'%';
-  $('#ckProg').style.width=((el-acc)/c.dur*100).toFixed(1)+'%';
   st.frames++;st.sumRms+=L.rms;st.maxRms=Math.max(st.maxRms,L.rms);st.onsets=L.onsets-(st.on0??(st.on0=L.onsets));
-  if(!c.notes.length){st.noise=L.noise;return}
-  const ctx=new Set(c.notes);
+  if(!c.notes.length){st.noise=L.noise;$('#ckProg').style.width=Math.min(100,since/c.dur*100).toFixed(1)+'%';if(since>=c.dur)ckGoto(CK.step+1);return}
+  const ctx=new Set(c.notes);let got=0;
   for(const p of c.notes){
     if(L.lastStrike[p]!==CK.seen[p]){CK.seen[p]=L.lastStrike[p];st.strikes[p]=(st.strikes[p]||0)+1}
     const struck=tn-L.lastStrike[p]<1.5&&L.lastStrike[p]>=st.t0;
     const pres=L.present(p,ctx,T()),why=L.why||'';
-    if(pres&&struck){if(st.heard[p]===undefined){st.heard[p]=+(el).toFixed(2)}}
+    if(pres&&struck){if(st.heard[p]===undefined)st.heard[p]=+(el).toFixed(2)}
     else if(pres&&!struck)st.presentNoStrike[p]=(st.presentNoStrike[p]||0)+1;
     else if(!pres&&L.rms>L.gate){const w=st.why[p]||(st.why[p]={});const k=why||'quiet';w[k]=(w[k]||0)+1}
+    if(c.tune&&L.rms>L.gate*2){const dt=tn-L.lastStrike[p];if(dt>.5&&dt<1.05&&L.lastStrike[p]>=st.t0){const m=ckMeasure(L,p);if(m!==null)CK.cents.push(m)}}
+    const ok=st.heard[p]!==undefined;if(ok)got++;
     const chip=$(`#ckNotes [data-p="${p}"] small`);
-    if(chip){const ok=st.heard[p]!==undefined;chip.parentNode.classList.toggle('ok',ok);chip.textContent=ok?'heard':(st.strikes[p]?`struck ${st.strikes[p]}×`:'waiting')}
+    if(chip){chip.parentNode.classList.toggle('ok',ok);chip.textContent=ok?'heard':(st.strikes[p]?'not yet':'waiting')}
   }
+  $('#ckProg').style.width=(got/c.notes.length*100).toFixed(1)+'%';
+  if(got===c.notes.length){if(st.doneAt===null){st.doneAt=el;$('#ckNext').textContent='Next'}if(el-st.doneAt>(c.tune?1.4:1.1)){if(c.tune)ckApplyTune();ckGoto(CK.step+1)}}
 }
 function ckReport(){
   const L=S.listener,tr=S.stream&&S.stream.getAudioTracks()[0];
   return {app:'Keyfall',build:BUILD,date:new Date().toISOString(),ua:navigator.userAgent,sampleRate:L&&L.a.sampleRate,baseLatency:L&&L.a.baseLatency,
-    track:tr?{label:tr.label,settings:tr.getSettings(),constraints:tr.getConstraints()}:null,sens:set.sens,threshold:T(),
+    track:tr?{label:tr.label,settings:tr.getSettings(),constraints:tr.getConstraints()}:null,sens:set.sens,threshold:T(),keys:set.keys,tune:set.tune,cents:CK?CK.cents.map(c=>+c.toFixed(1)):[],song:S.song&&S.song.name,parts:[...S.enabled],chords:set.chords,
     steps:CK?CK.steps.map(st=>({i:st.i,say:st.say,notes:st.notes,start:+st.start.toFixed(3),end:+st.end.toFixed(3),heard:st.heard,strikes:st.strikes,presentNoStrike:st.presentNoStrike,why:st.why,onsets:st.onsets,meanRms:st.frames?+(st.sumRms/st.frames).toFixed(5):0,maxRms:+st.maxRms.toFixed(5),noise:st.noise})):[],
     practice:S.diag||[]};
 }
 function finishCheck(){
   CK.run=false;try{CK.sp.disconnect()}catch(e){}
+  if(CK.step>=0&&!CK.steps[CK.step].end)CK.steps[CK.step].end=CK.n/CK.sr;
+  ckApplyTune();
   $('#ckRun').hidden=true;$('#ckDone').hidden=false;$('#ckStep').textContent='';
   $('#ckSum').innerHTML=CK.steps.filter(st=>st.notes.length).map(st=>{const got=st.notes.filter(p=>st.heard[p]!==undefined).length,ok=got===st.notes.length;
-    return `<div class="ckrow${ok?' ok':''}"><span>${esc(st.notes.map(ckName).join(' '))}</span><span>${ok?'all heard':got?`${got} of ${st.notes.length} heard`:'not heard'}</span></div>`}).join('');
+    return `<div class="ckrow${ok?' ok':''}"><span>${esc(st.notes.map(ckName).join(' '))}</span><span>${ok?'all heard':got?`${got} of ${st.notes.length} heard`:'skipped'}</span></div>`}).join('')+
+    `<div class="ckrow ok"><span>Your piano’s tuning</span><span>${CK.cents.length>=4?tuneText():'not measured'}</span></div>`;
   CK.report=ckReport();
 }
 function wavBlob(chunks,sr,comment){
@@ -1127,6 +1185,7 @@ function openCheck(){openSheet(false);$('#check').hidden=false;$('#ckIntro').hid
 function closeCheck(){if(CK){CK.run=false;try{CK.sp.disconnect()}catch(e){}}$('#check').hidden=true}
 $('#bCheck').addEventListener('click',openCheck);
 $('#ckGo').addEventListener('click',startCheck);
+$('#ckNext').addEventListener('click',()=>{if(CK&&CK.run&&CK.step>=0)ckGoto(CK.step+1)});
 $('#ckAgain').addEventListener('click',startCheck);
 $('#ckClose').addEventListener('click',closeCheck);
 $('#ckDoneB').addEventListener('click',closeCheck);
@@ -1140,7 +1199,7 @@ const DEMO=demoSource();
 S.src=DEMO;S.enabled=new Set([0,1]);
 syncSettings();updateModeUI();renderSamples();renderRecent();updateMicUI();
 rebuild();requestAnimationFrame(tick);
-window.__keyfall={S,set,practice,parseMidi,buildSong,loadBytes,useSource,ensureAudio,Listener,freq,seek,completeStep,wavBlob,get CK(){return CK},get AC(){return AC}};
+window.__keyfall={S,set,practice,parseMidi,buildSong,loadBytes,useSource,ensureAudio,Listener,freq,seek,completeStep,wavBlob,ckMeasure,get CK(){return CK},get AC(){return AC}};
 }
 
 /* ---------- installable app: offline cache ---------- */

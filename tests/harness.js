@@ -43,7 +43,9 @@ export async function pitchCases(phone = false) {
     ['G1 G2 + B♭3 D4 G4', [31, 43, 58, 62, 67], [31, 43, 58, 62, 67], true], ['A♭1 A♭2 + C4 E♭4 G4', [32, 44, 60, 63, 67], [32, 44, 60, 63, 67], true],
     ['G1 G2 + B3 D4 F4', [31, 43, 59, 62, 65], [31, 43, 59, 62, 65], true], ['B♭ chord played for B3', [58, 62, 67], [59], false],
     ['C♯4 played for C4', [61], [60], false], ['F♯4 played for G4', [66], [67], false],
-    ['A1 A2 played for A♭1 A♭2', [33, 45, 60, 63, 67], [32, 44], false, [32, 44, 60, 63, 67]], ['A♭2 played for G2', [44, 59, 62, 65], [43], false, [43, 59, 62, 65]], ['B♭1 B♭2 + C minor', [34, 46, 60, 63, 67], [34, 46, 60, 63, 67], true]];
+    ['A1 A2 played for A♭1 A♭2', [33, 45, 60, 63, 67], [32, 44], false, [32, 44, 60, 63, 67]], ['A♭2 played for G2', [44, 59, 62, 65], [43], false, [43, 59, 62, 65]], ['B♭1 B♭2 + C minor', [34, 46, 60, 63, 67], [34, 46, 60, 63, 67], true],
+    ['C3 alone', [48], [48], true], ['C2 C3', [36, 48], [36, 48], true], ['G1 G2', [31, 43], [31, 43], true],
+    ['C4 played for C3', [60], [48], false], ['G4 played for G1 G2', [67], [31, 43], false]];
   const { oc, out, strike, damp } = rig(cases.length * 1.5 + 1, phone);
   const L = new K.Listener(oc, out), res = [];
   cases.forEach(([, play], i) => { if (i) damp(1 + i * 1.5 - .45); strike(play, 1 + i * 1.5); }); // each case on its own: keys released before it
@@ -108,10 +110,12 @@ export async function runAll() {
   add(await sim('E4 x6, only the first 3 played', rep(6), { play: st => st.i >= 3 ? [] : st.pitches }), 3);
   add(await sim('C minor x4 then nothing (held chord)', [0, 1, 2, 3, 4, 5].flatMap(i => [60, 63, 67].map(p => ({ p, t: 1 + i * .5, d: .45, v: 80, part: 0 }))), { play: st => st.i >= 2 ? [] : st.pitches }), 2);
   add(await sim('wrong: octave low', run(.3), { play: st => st.pitches.map(p => p - 12) }), 0);
+  add(await sim('wrong: octave high', run(.3), { play: st => st.pitches.map(p => p + 12) }), 0);
   add(await sim('wrong: semitone high', run(.3), { play: st => st.pitches.map(p => p + 1) }), 0);
   add(await sim('wrong: semitone low', run(.3), { play: st => st.pitches.map(p => p - 1) }), 0);
   add(await sim('How Cruel', hc));
   add(await sim('How Cruel', hc, { phone: true }));
+  { const k = K.set.keys; K.set.keys = 61; add(await sim('How Cruel on a 61-key keyboard (bass below C2 moved up an octave)', hc, { phone: true })); K.set.keys = k; }
   add(await sim('How Cruel, A instead of A♭ in the bass', hc, { play: st => st.pitches.map(p => p % 12 === 8 && p < 48 ? p + 1 : p) }), '8: stop at the first A♭ bar');
   return out.join('\n');
 }
@@ -155,4 +159,44 @@ export async function replay(url, { gain = 1 } = {}) {
   await oc.startRendering();
   return { phone: rep.ua, build: rep.build, track: rep.track?.settings, onPhone: rep.steps.map(s => `${s.say}: ${s.notes.filter(p => s.heard[p] !== undefined).length}/${s.notes.length}`),
     here: steps.filter(s => s.notes.length).map(s => ({ say: s.say, heard: `${s.notes.filter(p => s.got[p] !== undefined).length}/${s.notes.length}`, strikes: s.n, presentWithoutStrike: s.pns, why: s.why })) };
+}
+
+// Run Practice mode itself over a real recording. `steps` are [songTime, [pitches]] on the
+// recording's timeline; the song clock starts at `from` and waits at each step like the app.
+export async function replayPractice(url, steps, { from = 0, to = null, sens = null } = {}) {
+  const buf = await (await fetch(url)).arrayBuffer();
+  const rep = readReport(buf), sr = rep?.sampleRate || 48000;
+  const dec = await new OfflineAudioContext(1, 1, sr).decodeAudioData(buf.slice(0));
+  const end = Math.min(dec.duration, to ?? dec.duration);
+  const oc = new OfflineAudioContext(1, Math.ceil(end * sr), sr), src = oc.createBufferSource();
+  src.buffer = dec; src.start(0);
+  const notes = steps.flatMap(([t, ps]) => ps.map(p => ({ p, t, d: .5, v: 80, part: 0 })));
+  const song = K.buildSong({ name: 'replay', notes, parts: [{ id: 0 }] }, new Set([0]));
+  if (sens !== null) K.set.sens = sens;
+  S.view = 'play'; S.playing = false; S.song = song; K.set.mode = 'practice'; K.set.speed = 1; K.set.chords = 'all';
+  K.seek(0); S.time = from; S.usedP.fill(-1); S.waitTotal = 0; S.diag = []; S.diagStep = -1;
+  const L = new K.Listener(oc, src), up = L.update.bind(L);
+  let inSim = false; L.update = t => { if (inSim) up(t) }; S.listener = L;
+  const log = [];
+  let prev = from, lastWhy = '';
+  for (let t = from + Q; t < end - Q; t += Q) oc.suspend(t).then(() => {
+    const now = oc.currentTime; inSim = true; L.update(now);
+    const si = S.si; K.practice(now - prev, now); prev = now; inSim = false;
+    if (S.si !== si) log.push(`step ${si} ${song.steps[si].pitches.join(' ')} done at ${now.toFixed(2)}`);
+    else if (S.waiting) { const w = JSON.stringify(S.why); if (w !== lastWhy && w !== '{}') { lastWhy = w; log.push(`  ${now.toFixed(2)} waiting: ${w} heard ${[...S.heard]}`); } }
+    oc.resume();
+  });
+  await oc.startRendering();
+  return log.join('\n');
+}
+
+// Measure the piano's tuning from a recording the way the sound check does: hits = [[time, pitch], ...]
+export async function replayTune(url, hits) {
+  const buf = await (await fetch(url)).arrayBuffer(), sr = readReport(buf)?.sampleRate || 48000;
+  const dec = await new OfflineAudioContext(1, 1, sr).decodeAudioData(buf.slice(0));
+  const oc = new OfflineAudioContext(1, dec.length, sr), src = oc.createBufferSource(); src.buffer = dec; src.start();
+  const L = new K.Listener(oc, src), out = [];
+  for (const [t, p] of hits) for (const d of [.2, .35, .5]) oc.suspend(Math.round((t + d) * sr / 128) * 128 / sr).then(() => { L.update(oc.currentTime); const c = K.ckMeasure(L, p); out.push(`${p}@${t}+${d}: ${c === null ? '-' : c.toFixed(1)}`); oc.resume(); });
+  await oc.startRendering();
+  return out.join(' | ');
 }
